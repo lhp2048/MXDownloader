@@ -7,6 +7,7 @@ import '../core/models/download_task.dart';
 import '../core/services/download_manager.dart';
 import '../core/services/extractor_service.dart';
 import '../core/services/storage_service.dart';
+import '../core/models/cookie_platform.dart';
 import '../core/services/cookie_service.dart';
 
 final storageServiceProvider = Provider<StorageService>((ref) {
@@ -98,6 +99,19 @@ final extractorInitProvider = FutureProvider<bool>((ref) async {
 
 final cookiesReadyProvider = FutureProvider<bool>((ref) async {
   return CookieService.instance.hasCookies();
+});
+
+final youtubeCookiesReadyProvider = FutureProvider<bool>((ref) async {
+  return CookieService.instance.hasYoutubeCookies();
+});
+
+final xCookiesReadyProvider = FutureProvider<bool>((ref) async {
+  return CookieService.instance.hasXCookies();
+});
+
+final platformCookiesReadyProvider =
+    FutureProvider.family<bool, CookiePlatform>((ref, platform) async {
+  return CookieService.instance.hasPlatformCookies(platform);
 });
 
 final downloadNoticeProvider = StateProvider<String?>((ref) => null);

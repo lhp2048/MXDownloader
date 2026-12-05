@@ -1,4 +1,5 @@
-import '../utils/url_parser.dart';
+import 'platform_download_config.dart';
+import 'url_parser.dart';
 
 class YtDlpOptions {
   YtDlpOptions._();
@@ -7,20 +8,7 @@ class YtDlpOptions {
     required String url,
     String? cookiesPath,
   }) {
-    final options = <String, String>{};
-
-    if (cookiesPath != null && cookiesPath.isNotEmpty) {
-      options['--cookies'] = cookiesPath;
-    }
-
-    if (UrlParser.isYoutubeUrl(url) && !options.containsKey('--cookies')) {
-      options['--extractor-args'] =
-          'youtube:player_client=android,web;player_skip=webpage,configs';
-    } else if (UrlParser.isTwitterUrl(url)) {
-      options['--extractor-args'] = 'twitter:api=syndication';
-    }
-
-    return options;
+    return _build(url: url, cookiesPath: cookiesPath, isAudio: false);
   }
 
   static Map<String?, String?> forDownload({
@@ -29,7 +17,7 @@ class YtDlpOptions {
     String? cookiesPath,
     Map<String?, String?>? existing,
   }) {
-    final base = _baseOptions(
+    final base = _build(
       url: url,
       cookiesPath: cookiesPath,
       isAudio: isAudio,
@@ -40,12 +28,14 @@ class YtDlpOptions {
     };
   }
 
-  static Map<String, String> _baseOptions({
+  static Map<String, String> _build({
     required String url,
     String? cookiesPath,
     required bool isAudio,
   }) {
-    final options = <String, String>{};
+    final options = <String, String>{
+      ...PlatformDownloadConfig.optionsForUrl(url),
+    };
 
     if (cookiesPath != null && cookiesPath.isNotEmpty) {
       options['--cookies'] = cookiesPath;
@@ -56,16 +46,30 @@ class YtDlpOptions {
       options['--remux-video'] = 'mp4';
     }
 
-    if (UrlParser.isYoutubeUrl(url)) {
-      if (!options.containsKey('--cookies')) {
-        options['--extractor-args'] =
-            'youtube:player_client=android,web;player_skip=webpage,configs';
-      }
+    if (UrlParser.isYoutubeUrl(url) && !options.containsKey('--cookies')) {
+      _mergeExtractorArg(
+        options,
+        'youtube:player_client=android,web;player_skip=webpage,configs',
+      );
     } else if (UrlParser.isTwitterUrl(url)) {
-      options['--extractor-args'] = 'twitter:api=syndication';
+      _mergeExtractorArg(options, 'twitter:api=syndication');
     }
 
     return options;
+  }
+
+  static void _mergeExtractorArg(Map<String, String> options, String fragment) {
+    final key = '--extractor-args';
+    final existing = options[key];
+    if (existing == null || existing.isEmpty) {
+      options[key] = fragment;
+      return;
+    }
+    final prefix = fragment.split(':').first;
+    if (existing.contains('$prefix:')) {
+      return;
+    }
+    options[key] = '$existing;$fragment';
   }
 
   static bool isCookieRelatedError(String error) {
@@ -77,5 +81,17 @@ class YtDlpOptions {
         lower.contains('confirm your age') ||
         lower.contains('private video') ||
         lower.contains('members-only');
+  }
+
+  static bool isXAuthRelatedError(String error) {
+    final lower = error.toLowerCase();
+    return isCookieRelatedError(error) ||
+        lower.contains('private') ||
+        lower.contains('restricted') ||
+        lower.contains('not available') ||
+        lower.contains('authenticate') ||
+        lower.contains('authorized') ||
+        lower.contains('age-gate') ||
+        lower.contains('sensitive');
   }
 }

@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../core/models/cookie_platform.dart';
 import '../../core/services/cookie_service.dart';
+import '../../core/services/platform_cookie_config.dart';
 import '../../core/services/extractor_service.dart';
 import '../../core/utils/ytdlp_update_helper.dart';
 import '../../providers/app_providers.dart';
@@ -20,6 +22,13 @@ class SettingsPage extends ConsumerStatefulWidget {
 class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool _updating = false;
   String? _updateMessage;
+
+  static const _videoPlatforms = [
+    CookiePlatform.bilibili,
+    CookiePlatform.douyin,
+    CookiePlatform.tiktok,
+    CookiePlatform.instagram,
+  ];
 
   Future<void> _updateYtdlp() async {
     setState(() {
@@ -100,11 +109,79 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     return path;
   }
 
+  Widget _platformLoginSection() {
+    return Column(
+      children: [
+        const ListTile(
+          title: Text('更多平台登录'),
+          subtitle: Text('B 站、抖音、TikTok、Instagram 解析失败时可先登录'),
+        ),
+        ..._videoPlatforms.map(_platformLoginTile),
+      ],
+    );
+  }
+
+  Widget _platformLoginTile(CookiePlatform platform) {
+    final config = PlatformCookieConfig.forPlatform(platform)!;
+    final readyAsync = ref.watch(platformCookiesReadyProvider(platform));
+    final loginRoute =
+        '/platform-login?platform=${PlatformCookieConfig.queryFor(platform)}';
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(config.title),
+            subtitle: readyAsync.when(
+              data: (ready) => Text(
+                ready ? '已保存 ${config.title} Cookie' : '未登录',
+              ),
+              loading: () => const Text('检查中...'),
+              error: (_, __) => const Text('未登录'),
+            ),
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton(
+                  onPressed: () => context.push(loginRoute),
+                  child: Text('登录 ${config.title}'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () async {
+                    await CookieService.instance.clearPlatformCookies(platform);
+                    ref.invalidate(cookiesReadyProvider);
+                    ref.invalidate(platformCookiesReadyProvider(platform));
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('已清除 ${config.title} Cookies'),
+                        ),
+                      );
+                    }
+                  },
+                  child: const Text('清除'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.watch(extractorInitProvider);
     final settings = ref.watch(appSettingsProvider);
-    final cookiesAsync = ref.watch(cookiesReadyProvider);
+    final youtubeCookiesAsync = ref.watch(youtubeCookiesReadyProvider);
+    final xCookiesAsync = ref.watch(xCookiesReadyProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -137,11 +214,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           const Divider(),
           ListTile(
             title: const Text('YouTube 登录'),
-            subtitle: cookiesAsync.when(
+            subtitle: youtubeCookiesAsync.when(
               data: (ready) => Text(
                 ready
-                    ? '已通过应用内登录，可用于 YouTube 解析与下载'
-                    : '未登录。YouTube 解析失败时请先在应用内登录',
+                    ? '已保存 YouTube Cookies，可用于解析与下载'
+                    : '未登录。解析失败时请先应用内登录',
               ),
               loading: () => const Text('检查中...'),
               error: (_, __) => const Text('未登录'),
@@ -160,20 +237,82 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
                   onPressed: () async {
-                    await CookieService.instance.clearCookies();
+                    await CookieService.instance.clearYoutubeCookies();
                     ref.invalidate(cookiesReadyProvider);
+                    ref.invalidate(youtubeCookiesReadyProvider);
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('已清除登录状态')),
+                        const SnackBar(content: Text('已清除 YouTube Cookies')),
                       );
                     }
                   },
                   icon: const Icon(Icons.logout),
-                  label: const Text('退出登录 / 清除 Cookies'),
+                  label: const Text('清除 YouTube Cookies'),
                 ),
               ],
             ),
           ),
+          const SizedBox(height: 8),
+          ListTile(
+            title: const Text('X 登录'),
+            subtitle: xCookiesAsync.when(
+              data: (ready) => Text(
+                ready
+                    ? '已保存 X Cookies，可用于受限帖子解析'
+                    : '未登录。受限或年龄限制视频请先登录 X',
+              ),
+              loading: () => const Text('检查中...'),
+              error: (_, __) => const Text('未登录'),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                FilledButton.icon(
+                  onPressed: () => context.push('/x-login'),
+                  icon: const Icon(Icons.login),
+                  label: const Text('应用内登录 X'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () async {
+                    await CookieService.instance.clearXCookies();
+                    ref.invalidate(cookiesReadyProvider);
+                    ref.invalidate(xCookiesReadyProvider);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('已清除 X Cookies')),
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.logout),
+                  label: const Text('清除 X Cookies'),
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () async {
+                    await CookieService.instance.clearCookies();
+                    ref.invalidate(cookiesReadyProvider);
+                    ref.invalidate(youtubeCookiesReadyProvider);
+                    ref.invalidate(xCookiesReadyProvider);
+                    for (final platform in _videoPlatforms) {
+                      ref.invalidate(platformCookiesReadyProvider(platform));
+                    }
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('已清除全部 Cookies')),
+                      );
+                    }
+                  },
+                  child: const Text('清除全部登录状态'),
+                ),
+              ],
+            ),
+          ),
+          const Divider(),
+          _platformLoginSection(),
           const Divider(),
           ListTile(
             title: const Text('下载目录'),

@@ -1,5 +1,7 @@
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
+import '../models/cookie_platform.dart';
+
 class NetscapeCookieWriter {
   NetscapeCookieWriter._();
 
@@ -10,7 +12,17 @@ class NetscapeCookieWriter {
       ..writeln('# https://curl.haxx.se/rfc/cookie_spec.html')
       ..writeln();
 
+    for (final line in cookieLines(cookies)) {
+      buffer.writeln(line);
+    }
+
+    return buffer.toString();
+  }
+
+  static List<String> cookieLines(List<Cookie> cookies) {
+    final lines = <String>[];
     final seen = <String>{};
+
     for (final cookie in cookies) {
       final name = cookie.name;
       final value = cookie.value;
@@ -36,15 +48,53 @@ class NetscapeCookieWriter {
           ? cookie.expiresDate! ~/ 1000
           : 0;
 
-      buffer.writeln(
+      lines.add(
         '$domain\t$includeSubdomains\t$path\t$secure\t$expiry\t$name\t${value.toString()}',
       );
     }
 
-    return buffer.toString();
+    return lines;
   }
 
-  static bool looksLoggedIn(List<Cookie> cookies) {
+  static bool looksLoggedIn(List<Cookie> cookies, CookiePlatform platform) {
+    switch (platform) {
+      case CookiePlatform.youtube:
+        return looksYoutubeLoggedIn(cookies);
+      case CookiePlatform.x:
+        return looksXLoggedIn(cookies);
+      case CookiePlatform.bilibili:
+        return _hasCookieOnDomains(
+          cookies,
+          const ['bilibili.com'],
+          'SESSDATA',
+        );
+      case CookiePlatform.douyin:
+        return _hasCookieOnDomains(
+          cookies,
+          const ['douyin.com'],
+          'sessionid',
+        );
+      case CookiePlatform.tiktok:
+        return _hasCookieOnDomains(
+          cookies,
+          const ['tiktok.com'],
+          'sessionid',
+        );
+      case CookiePlatform.instagram:
+        return _hasCookieOnDomains(
+              cookies,
+              const ['instagram.com'],
+              'sessionid',
+            ) &&
+            _hasCookieOnDomains(
+              cookies,
+              const ['instagram.com'],
+              'ds_user_id',
+            );
+    }
+  }
+
+  static bool looksYoutubeLoggedIn(List<Cookie> cookies) {
     const markers = {
       'LOGIN_INFO',
       'SID',
@@ -64,15 +114,186 @@ class NetscapeCookieWriter {
     return false;
   }
 
+  static bool looksXLoggedIn(List<Cookie> cookies) {
+    var hasAuthToken = false;
+    var hasCt0 = false;
+
+    for (final cookie in cookies) {
+      final domain = (cookie.domain ?? '').toLowerCase();
+      if (!domain.contains('x.com') && !domain.contains('twitter.com')) {
+        continue;
+      }
+      if (cookie.name == 'auth_token') {
+        hasAuthToken = true;
+      }
+      if (cookie.name == 'ct0') {
+        hasCt0 = true;
+      }
+    }
+
+    return hasAuthToken && hasCt0;
+  }
+
+  static bool isDataLine(String line) {
+    final trimmed = line.trim();
+    return trimmed.isNotEmpty && !trimmed.startsWith('#');
+  }
+
+  static bool isYoutubeDomainLine(String line) {
+    return isPlatformDomainLine(line, CookiePlatform.youtube);
+  }
+
+  static bool isXDomainLine(String line) {
+    return isPlatformDomainLine(line, CookiePlatform.x);
+  }
+
+  static bool isPlatformDomainLine(String line, CookiePlatform platform) {
+    final domain = _domainFromLine(line);
+    if (domain == null) {
+      return false;
+    }
+    switch (platform) {
+      case CookiePlatform.youtube:
+        return domain.contains('youtube.com') || domain.contains('google.com');
+      case CookiePlatform.x:
+        return domain.contains('x.com') || domain.contains('twitter.com');
+      case CookiePlatform.bilibili:
+        return domain.contains('bilibili.com');
+      case CookiePlatform.douyin:
+        return domain.contains('douyin.com') ||
+            domain.contains('iesdouyin.com');
+      case CookiePlatform.tiktok:
+        return domain.contains('tiktok.com');
+      case CookiePlatform.instagram:
+        return domain.contains('instagram.com');
+    }
+  }
+
+  static bool fileHasYoutubeCookies(String content) {
+    return fileHasPlatformCookies(content, CookiePlatform.youtube);
+  }
+
+  static bool fileHasXCookies(String content) {
+    return fileHasPlatformCookies(content, CookiePlatform.x);
+  }
+
+  static bool fileHasPlatformCookies(String content, CookiePlatform platform) {
+    if (platform == CookiePlatform.instagram) {
+      var hasSession = false;
+      var hasUser = false;
+      for (final line in content.split('\n')) {
+        if (!isDataLine(line) || !isPlatformDomainLine(line, platform)) {
+          continue;
+        }
+        final parts = line.split('\t');
+        if (parts.length < 7) {
+          continue;
+        }
+        if (parts[5] == 'sessionid') {
+          hasSession = true;
+        }
+        if (parts[5] == 'ds_user_id') {
+          hasUser = true;
+        }
+      }
+      return hasSession && hasUser;
+    }
+
+    const youtubeMarkers = {
+      'LOGIN_INFO',
+      'SID',
+      'SAPISID',
+      '__Secure-3PSID',
+    };
+
+    for (final line in content.split('\n')) {
+      if (!isDataLine(line) || !isPlatformDomainLine(line, platform)) {
+        continue;
+      }
+      final parts = line.split('\t');
+      if (parts.length < 7) {
+        continue;
+      }
+      final name = parts[5];
+      switch (platform) {
+        case CookiePlatform.youtube:
+          if (youtubeMarkers.contains(name)) {
+            return true;
+          }
+          break;
+        case CookiePlatform.x:
+          if (name == 'auth_token' || name == 'ct0') {
+            return true;
+          }
+          break;
+        case CookiePlatform.bilibili:
+          if (name == 'SESSDATA') {
+            return true;
+          }
+          break;
+        case CookiePlatform.douyin:
+        case CookiePlatform.tiktok:
+          if (name == 'sessionid') {
+            return true;
+          }
+          break;
+        case CookiePlatform.instagram:
+          break;
+      }
+    }
+
+    return false;
+  }
+
+  static bool _hasCookieOnDomains(
+    List<Cookie> cookies,
+    List<String> hosts,
+    String name,
+  ) {
+    for (final cookie in cookies) {
+      if (cookie.name != name) {
+        continue;
+      }
+      final domain = (cookie.domain ?? '').toLowerCase();
+      if (hosts.any(domain.contains)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static String? _domainFromLine(String line) {
+    if (!isDataLine(line)) {
+      return null;
+    }
+    final parts = line.split('\t');
+    if (parts.isEmpty) {
+      return null;
+    }
+    return parts[0].toLowerCase();
+  }
+
   static String _normalizeDomain(String domain) {
     var normalized = domain.trim();
     if (normalized.isEmpty) {
       return '';
     }
-    if (!normalized.startsWith('.') &&
-        (normalized.contains('youtube.com') ||
-            normalized.contains('google.com'))) {
-      normalized = '.$normalized';
+    if (!normalized.startsWith('.')) {
+      final lower = normalized.toLowerCase();
+      const dotted = [
+        'youtube.com',
+        'google.com',
+        'x.com',
+        'twitter.com',
+        'bilibili.com',
+        'douyin.com',
+        'iesdouyin.com',
+        'tiktok.com',
+        'instagram.com',
+      ];
+      if (dotted.any(lower.contains)) {
+        normalized = '.$normalized';
+      }
     }
     return normalized;
   }

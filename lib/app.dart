@@ -11,6 +11,9 @@ import 'features/player/media_player_page.dart';
 import 'features/preview/preview_page.dart';
 import 'features/settings/settings_page.dart';
 import 'features/settings/youtube_login_page.dart';
+import 'features/settings/platform_login_page.dart';
+import 'features/settings/x_login_page.dart';
+import 'core/services/platform_cookie_config.dart';
 import 'features/share/share_listener.dart';
 import 'features/shell/download_notice_listener.dart';
 import 'features/shell/app_shell.dart';
@@ -66,6 +69,25 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/youtube-login',
         parentNavigatorKey: _rootNavigatorKey,
         builder: (context, state) => const YoutubeLoginPage(),
+      ),
+      GoRoute(
+        path: '/x-login',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const XLoginPage(),
+      ),
+      GoRoute(
+        path: '/platform-login',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) {
+          final platform =
+              PlatformCookieConfig.fromQueryParam(state.uri.queryParameters['platform']);
+          if (platform == null) {
+            return const Scaffold(
+              body: Center(child: Text('未知平台')),
+            );
+          }
+          return PlatformLoginPage(platform: platform);
+        },
       ),
       GoRoute(
         path: '/player',

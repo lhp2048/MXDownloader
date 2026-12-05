@@ -1,5 +1,6 @@
 import 'package:extractor/extractor.dart';
 
+import '../utils/platform_download_config.dart';
 import '../utils/url_parser.dart';
 import '../utils/yt_dlp_options.dart';
 
@@ -66,6 +67,10 @@ class FormatOption {
   }
 
   static String? _videoFormatForUrl(String url, String? defaultFormat) {
+    final platformFormat = PlatformDownloadConfig.videoFormatForUrl(url);
+    if (platformFormat != null) {
+      return platformFormat;
+    }
     if (UrlParser.isTwitterUrl(url)) {
       return 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best';
     }

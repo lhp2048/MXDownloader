@@ -25,13 +25,14 @@ class _YoutubeLoginPageState extends ConsumerState<YoutubeLoginPage> {
     setState(() => _saving = true);
 
     try {
-      final result = await CookieService.instance.saveFromWebViewCookies();
+      final result = await CookieService.instance.saveYoutubeFromWebView();
       if (!mounted) {
         return;
       }
 
       if (result.success) {
         ref.invalidate(cookiesReadyProvider);
+        ref.invalidate(youtubeCookiesReadyProvider);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(result.message)),
         );
