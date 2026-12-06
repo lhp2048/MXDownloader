@@ -5,12 +5,16 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/models/format_option.dart';
+import '../../core/models/cookie_platform.dart';
 import '../../core/services/cookie_service.dart';
 import '../../core/services/extractor_service.dart';
+import '../../core/services/platform_cookie_config.dart';
+import '../../core/services/youtube_cookie_import.dart';
 import '../../core/utils/error_message_helper.dart';
 import '../../core/utils/platform_download_config.dart';
 import '../../core/utils/url_parser.dart';
 import '../../core/utils/yt_dlp_options.dart';
+import '../../core/widgets/reveal_expand.dart';
 import '../../providers/app_providers.dart';
 
 class PreviewPage extends ConsumerStatefulWidget {
@@ -111,7 +115,7 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('已开始下载')),
     );
-    context.go('/download');
+    context.go('/');
   }
 
   String _formatDuration(int? seconds) {
@@ -170,27 +174,27 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
   Widget _buildError() {
     final rawError = _error!;
     final pageUrl = _pageUrl;
-    final isYoutube = UrlParser.isYoutubeUrl(pageUrl);
-    final isX = UrlParser.isTwitterUrl(pageUrl);
+    final platform = PlatformCookieConfig.detect(pageUrl);
     final videoPlatform = PlatformDownloadConfig.detect(pageUrl);
-    final showYoutubeHint = isYoutube &&
+    final showYoutubeHint = platform == CookiePlatform.youtube &&
         YtDlpOptions.isCookieRelatedError(rawError);
-    final showXHint =
-        isX && YtDlpOptions.isXAuthRelatedError(rawError);
+    final showXHint = platform == CookiePlatform.x &&
+        YtDlpOptions.isXAuthRelatedError(rawError);
     final showPlatformHint = videoPlatform != null &&
         PlatformDownloadConfig.isAuthRelatedError(pageUrl, rawError);
-    final showCookieHint =
-        showYoutubeHint || showXHint || showPlatformHint;
+    final emphasized = showYoutubeHint || showXHint || showPlatformHint;
+    final offerLogin = platform != null &&
+        (emphasized ||
+            platform == CookiePlatform.x ||
+            videoPlatform != null);
     final userMessage =
         ErrorMessageHelper.userMessage(rawError, url: widget.url);
 
     String title = '无法解析视频';
-    if (showYoutubeHint) {
-      title = '需要登录 YouTube';
-    } else if (showXHint) {
-      title = '需要登录 X 或权限不足';
-    } else if (showPlatformHint && videoPlatform != null) {
-      title = PlatformDownloadConfig.authHintTitle(videoPlatform);
+    if (showYoutubeHint || showXHint || showPlatformHint) {
+      title = platform == null
+          ? '需要登录'
+          : '需要登录 ${PlatformCookieConfig.forPlatform(platform).title}';
     }
 
     return SingleChildScrollView(
@@ -199,7 +203,7 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
         children: [
           const SizedBox(height: 24),
           Icon(
-            showCookieHint ? Icons.login : Icons.error_outline,
+            offerLogin ? Icons.login : Icons.error_outline,
             size: 64,
             color: Colors.orange,
           ),
@@ -214,101 +218,52 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodyLarge,
           ),
-          if (showYoutubeHint) ...[
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: () async {
-                final saved = await context.push<bool>('/youtube-login');
-                if (saved == true && mounted) {
-                  _loadInfo();
-                }
-              },
-              icon: const Icon(Icons.login),
-              label: const Text('应用内登录 YouTube'),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '登录完成后点击右上角「保存 Cookies」，返回此页点重试',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.outline,
-                  ),
-            ),
-          ],
-          if (showXHint) ...[
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: () async {
-                final saved = await context.push<bool>('/x-login');
-                if (saved == true && mounted) {
-                  _loadInfo();
-                }
-              },
-              icon: const Icon(Icons.login),
-              label: const Text('应用内登录 X'),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '登录后保存 Cookies，再返回此页重试。受限内容需使用能看到该帖的账号。',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.outline,
-                  ),
-            ),
-          ],
-          if (isX && !showXHint) ...[
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: () async {
-                final saved = await context.push<bool>('/x-login');
-                if (saved == true && mounted) {
-                  _loadInfo();
-                }
-              },
-              icon: const Icon(Icons.login),
-              label: const Text('仍失败？尝试登录 X'),
-            ),
-          ],
-          if (showPlatformHint) ...[
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: () async {
-                final route =
-                    PlatformDownloadConfig.loginRoute(videoPlatform);
-                final saved = await context.push<bool>(route);
-                if (saved == true && mounted) {
-                  _loadInfo();
-                }
-              },
-              icon: const Icon(Icons.login),
-              label: Text(PlatformDownloadConfig.loginLabel(videoPlatform)),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '登录后保存 Cookies，返回此页点重试。请保持 yt-dlp 为较新版本。',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.outline,
-                  ),
-            ),
-          ],
-          if (videoPlatform != null && !showPlatformHint) ...[
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: () async {
-                final route =
-                    PlatformDownloadConfig.loginRoute(videoPlatform);
-                final saved = await context.push<bool>(route);
-                if (saved == true && mounted) {
-                  _loadInfo();
-                }
-              },
-              icon: const Icon(Icons.login),
-              label: Text(
-                '仍失败？${PlatformDownloadConfig.loginLabel(videoPlatform)}',
+          if (offerLogin)
+            RevealExpand(
+              visible: true,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 24),
+                child: Column(
+                  children: [
+                    emphasized
+                        ? FilledButton.icon(
+                            onPressed: () => _openLogin(platform),
+                            icon: const Icon(Icons.login),
+                            label: Text(
+                              '登录 ${PlatformCookieConfig.forPlatform(platform).title}',
+                            ),
+                          )
+                        : OutlinedButton.icon(
+                            onPressed: () => _openLogin(platform),
+                            icon: const Icon(Icons.login),
+                            label: Text(
+                              '仍失败？登录 ${PlatformCookieConfig.forPlatform(platform).title}',
+                            ),
+                          ),
+                    if (platform == CookiePlatform.youtube && emphasized) ...[
+                      const SizedBox(height: 8),
+                      TextButton.icon(
+                        onPressed: _importYoutubeCookies,
+                        icon: const Icon(Icons.file_open),
+                        label: const Text('导入 cookies.txt'),
+                      ),
+                    ],
+                    if (emphasized) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        platform == CookiePlatform.youtube
+                            ? '网页登录被拦截时，用浏览器导出 cookies.txt 再导入。'
+                            : PlatformCookieConfig.loginHint,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: Theme.of(context).colorScheme.outline,
+                            ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ),
-          ],
           const SizedBox(height: 24),
           OutlinedButton(
             onPressed: _loadInfo,
@@ -330,6 +285,31 @@ class _PreviewPageState extends ConsumerState<PreviewPage> {
         ],
       ),
     );
+  }
+
+  Future<void> _importYoutubeCookies() async {
+    final result = await YoutubeCookieImport.pick();
+    if (!mounted || result == null) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(result.message)),
+    );
+    if (result.success) {
+      ref.invalidate(cookiesReadyProvider);
+      ref.invalidate(platformCookiesReadyProvider(CookiePlatform.youtube));
+      ref.invalidate(youtubeCookiesReadyProvider);
+      _loadInfo();
+    }
+  }
+
+  Future<void> _openLogin(CookiePlatform platform) async {
+    final saved = await context.push<bool>(
+      PlatformCookieConfig.loginRoute(platform),
+    );
+    if (saved == true && mounted) {
+      _loadInfo();
+    }
   }
 
   Widget _buildContent() {

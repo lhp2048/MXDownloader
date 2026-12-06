@@ -5,9 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../core/models/app_settings.dart';
 import '../../core/models/cookie_platform.dart';
 import '../../core/services/cookie_service.dart';
 import '../../core/services/platform_cookie_config.dart';
+import '../../core/services/youtube_cookie_import.dart';
+import '../../core/widgets/reveal_expand.dart';
 import '../../core/services/extractor_service.dart';
 import '../../core/utils/ytdlp_update_helper.dart';
 import '../../providers/app_providers.dart';
@@ -22,13 +25,12 @@ class SettingsPage extends ConsumerStatefulWidget {
 class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool _updating = false;
   String? _updateMessage;
+  bool _qualitySectionOpen = false;
+  bool _loginSectionOpen = false;
+  bool _engineSectionOpen = false;
+  CookiePlatform? _expandedPlatform;
 
-  static const _videoPlatforms = [
-    CookiePlatform.bilibili,
-    CookiePlatform.douyin,
-    CookiePlatform.tiktok,
-    CookiePlatform.instagram,
-  ];
+  static const _loginPlatforms = CookiePlatform.values;
 
   Future<void> _updateYtdlp() async {
     setState(() {
@@ -109,79 +111,260 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     return path;
   }
 
+  Widget _qualitySection(AppSettings settings) {
+    return Column(
+      children: [
+        ListTile(
+          title: const Text('默认画质'),
+          subtitle: Text(_templateLabel(settings.defaultTemplate)),
+          trailing: Icon(
+            _qualitySectionOpen ? Icons.expand_less : Icons.expand_more,
+          ),
+          onTap: () =>
+              setState(() => _qualitySectionOpen = !_qualitySectionOpen),
+        ),
+        RevealExpand(
+          visible: _qualitySectionOpen,
+          child: Column(
+            children: [
+              for (final template in DownloadTemplate.values)
+                if (template != DownloadTemplate.videoOnly)
+                  RadioListTile<DownloadTemplate>(
+                    value: template,
+                    groupValue: settings.defaultTemplate,
+                    onChanged: (value) {
+                      if (value != null) {
+                        ref
+                            .read(appSettingsProvider.notifier)
+                            .setDefaultTemplate(value);
+                      }
+                    },
+                    title: Text(_templateLabel(template)),
+                    subtitle: Text(DownloadTemplates.getDescription(template)),
+                  ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _platformLoginSection() {
     return Column(
       children: [
-        const ListTile(
-          title: Text('更多平台登录'),
-          subtitle: Text('B 站、抖音、TikTok、Instagram 解析失败时可先登录'),
+        ListTile(
+          title: const Text('平台登录'),
+          subtitle: const Text('需要账号的视频，展开后登录对应平台'),
+          trailing: Icon(
+            _loginSectionOpen ? Icons.expand_less : Icons.expand_more,
+          ),
+          onTap: () {
+            setState(() {
+              _loginSectionOpen = !_loginSectionOpen;
+              if (!_loginSectionOpen) {
+                _expandedPlatform = null;
+              }
+            });
+          },
         ),
-        ..._videoPlatforms.map(_platformLoginTile),
+        RevealExpand(
+          visible: _loginSectionOpen,
+          child: Column(
+            children: [
+              for (final platform in _loginPlatforms)
+                _platformLoginTile(platform),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: TextButton(
+                  onPressed: _clearAllCookies,
+                  child: const Text('清除全部登录状态'),
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
 
   Widget _platformLoginTile(CookiePlatform platform) {
-    final config = PlatformCookieConfig.forPlatform(platform)!;
+    final config = PlatformCookieConfig.forPlatform(platform);
     final readyAsync = ref.watch(platformCookiesReadyProvider(platform));
-    final loginRoute =
-        '/platform-login?platform=${PlatformCookieConfig.queryFor(platform)}';
+    final expanded = _expandedPlatform == platform;
+    final loggedIn = readyAsync.maybeWhen(
+      data: (ready) => ready,
+      orElse: () => false,
+    );
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ListTile(
-            contentPadding: EdgeInsets.zero,
             title: Text(config.title),
             subtitle: readyAsync.when(
-              data: (ready) => Text(
-                ready ? '已保存 ${config.title} Cookie' : '未登录',
-              ),
+              data: (ready) => Text(ready ? '已登录' : '未登录'),
               loading: () => const Text('检查中...'),
               error: (_, __) => const Text('未登录'),
             ),
+            trailing: Icon(expanded ? Icons.expand_less : Icons.expand_more),
+            onTap: () {
+              setState(() {
+                _expandedPlatform = expanded ? null : platform;
+              });
+            },
           ),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton(
-                  onPressed: () => context.push(loginRoute),
-                  child: Text('登录 ${config.title}'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () async {
-                    await CookieService.instance.clearPlatformCookies(platform);
-                    ref.invalidate(cookiesReadyProvider);
-                    ref.invalidate(platformCookiesReadyProvider(platform));
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('已清除 ${config.title} Cookies'),
+          RevealExpand(
+            visible: expanded,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: () => context.push(
+                            PlatformCookieConfig.loginRoute(platform),
+                          ),
+                          child: Text(
+                            loggedIn ? '重新登录' : config.actionLabel,
+                          ),
                         ),
-                      );
-                    }
-                  },
-                  child: const Text('清除'),
-                ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: loggedIn
+                              ? () => _clearPlatform(platform, config.title)
+                              : null,
+                          child: const Text('清除'),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (platform == CookiePlatform.youtube) ...[
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: _importYoutubeCookies,
+                      icon: const Icon(Icons.file_open),
+                      label: const Text('导入 cookies.txt'),
+                    ),
+                  ],
+                ],
               ),
-            ],
+            ),
           ),
         ],
       ),
     );
   }
 
+  Widget _engineSection(AppSettings settings) {
+    return Column(
+      children: [
+        ListTile(
+          title: const Text('yt-dlp / FFmpeg'),
+          subtitle: const Text('查看版本，并检查更新 yt-dlp'),
+          trailing: Icon(
+            _engineSectionOpen ? Icons.expand_less : Icons.expand_more,
+          ),
+          onTap: () => setState(() => _engineSectionOpen = !_engineSectionOpen),
+        ),
+        RevealExpand(
+          visible: _engineSectionOpen,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ListTile(
+                title: const Text('yt-dlp 版本'),
+                subtitle: Text(settings.ytdlpVersion ?? '未知'),
+              ),
+              ListTile(
+                title: const Text('FFmpeg 版本'),
+                subtitle: Text(settings.ffmpegVersion ?? '未知'),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: FilledButton.icon(
+                  onPressed: _updating ? null : _updateYtdlp,
+                  icon: _updating
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.system_update),
+                  label: Text(_updating ? '更新中...' : '检查并更新 yt-dlp'),
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: Text(
+                  '更新需访问 GitHub。网络受限时可能失败，内置版本仍可下载。',
+                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                ),
+              ),
+              if (_updateMessage != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Text(_updateMessage!),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _importYoutubeCookies() async {
+    final result = await YoutubeCookieImport.pick();
+    if (!mounted || result == null) {
+      return;
+    }
+    if (result.success) {
+      ref.invalidate(cookiesReadyProvider);
+      ref.invalidate(platformCookiesReadyProvider(CookiePlatform.youtube));
+      ref.invalidate(youtubeCookiesReadyProvider);
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(result.message)),
+    );
+  }
+
+  Future<void> _clearPlatform(CookiePlatform platform, String title) async {
+    await CookieService.instance.clearPlatformCookies(platform);
+    ref.invalidate(cookiesReadyProvider);
+    ref.invalidate(platformCookiesReadyProvider(platform));
+    ref.invalidate(youtubeCookiesReadyProvider);
+    ref.invalidate(xCookiesReadyProvider);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已清除 $title Cookies')),
+      );
+    }
+  }
+
+  Future<void> _clearAllCookies() async {
+    await CookieService.instance.clearCookies();
+    ref.invalidate(cookiesReadyProvider);
+    ref.invalidate(youtubeCookiesReadyProvider);
+    ref.invalidate(xCookiesReadyProvider);
+    for (final platform in _loginPlatforms) {
+      ref.invalidate(platformCookiesReadyProvider(platform));
+    }
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已清除全部 Cookies')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.watch(extractorInitProvider);
     final settings = ref.watch(appSettingsProvider);
-    final youtubeCookiesAsync = ref.watch(youtubeCookiesReadyProvider);
-    final xCookiesAsync = ref.watch(xCookiesReadyProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -189,130 +372,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       ),
       body: ListView(
         children: [
-          const ListTile(
-            title: Text('默认画质'),
-            subtitle: Text('新视频解析时的默认选项'),
-          ),
-          ...DownloadTemplate.values.map((template) {
-            if (template == DownloadTemplate.videoOnly) {
-              return const SizedBox.shrink();
-            }
-            return RadioListTile<DownloadTemplate>(
-              value: template,
-              groupValue: settings.defaultTemplate,
-              onChanged: (value) {
-                if (value != null) {
-                  ref
-                      .read(appSettingsProvider.notifier)
-                      .setDefaultTemplate(value);
-                }
-              },
-              title: Text(_templateLabel(template)),
-              subtitle: Text(DownloadTemplates.getDescription(template)),
-            );
-          }),
-          const Divider(),
-          ListTile(
-            title: const Text('YouTube 登录'),
-            subtitle: youtubeCookiesAsync.when(
-              data: (ready) => Text(
-                ready
-                    ? '已保存 YouTube Cookies，可用于解析与下载'
-                    : '未登录。解析失败时请先应用内登录',
-              ),
-              loading: () => const Text('检查中...'),
-              error: (_, __) => const Text('未登录'),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                FilledButton.icon(
-                  onPressed: () => context.push('/youtube-login'),
-                  icon: const Icon(Icons.login),
-                  label: const Text('应用内登录 YouTube'),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    await CookieService.instance.clearYoutubeCookies();
-                    ref.invalidate(cookiesReadyProvider);
-                    ref.invalidate(youtubeCookiesReadyProvider);
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('已清除 YouTube Cookies')),
-                      );
-                    }
-                  },
-                  icon: const Icon(Icons.logout),
-                  label: const Text('清除 YouTube Cookies'),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          ListTile(
-            title: const Text('X 登录'),
-            subtitle: xCookiesAsync.when(
-              data: (ready) => Text(
-                ready
-                    ? '已保存 X Cookies，可用于受限帖子解析'
-                    : '未登录。受限或年龄限制视频请先登录 X',
-              ),
-              loading: () => const Text('检查中...'),
-              error: (_, __) => const Text('未登录'),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                FilledButton.icon(
-                  onPressed: () => context.push('/x-login'),
-                  icon: const Icon(Icons.login),
-                  label: const Text('应用内登录 X'),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    await CookieService.instance.clearXCookies();
-                    ref.invalidate(cookiesReadyProvider);
-                    ref.invalidate(xCookiesReadyProvider);
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('已清除 X Cookies')),
-                      );
-                    }
-                  },
-                  icon: const Icon(Icons.logout),
-                  label: const Text('清除 X Cookies'),
-                ),
-                const SizedBox(height: 8),
-                TextButton(
-                  onPressed: () async {
-                    await CookieService.instance.clearCookies();
-                    ref.invalidate(cookiesReadyProvider);
-                    ref.invalidate(youtubeCookiesReadyProvider);
-                    ref.invalidate(xCookiesReadyProvider);
-                    for (final platform in _videoPlatforms) {
-                      ref.invalidate(platformCookiesReadyProvider(platform));
-                    }
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('已清除全部 Cookies')),
-                      );
-                    }
-                  },
-                  child: const Text('清除全部登录状态'),
-                ),
-              ],
-            ),
-          ),
-          const Divider(),
-          _platformLoginSection(),
+          _qualitySection(settings),
           const Divider(),
           ListTile(
             title: const Text('下载目录'),
@@ -375,40 +435,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             },
           ),
           const Divider(),
-          ListTile(
-            title: const Text('yt-dlp 版本'),
-            subtitle: Text(settings.ytdlpVersion ?? '未知'),
-          ),
-          ListTile(
-            title: const Text('FFmpeg 版本'),
-            subtitle: Text(settings.ffmpegVersion ?? '未知'),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: FilledButton.icon(
-              onPressed: _updating ? null : _updateYtdlp,
-              icon: _updating
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.system_update),
-              label: Text(_updating ? '更新中...' : '检查并更新 yt-dlp'),
-            ),
-          ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Text(
-              '更新需访问 GitHub。网络受限时可能失败，内置版本仍可下载。',
-              style: TextStyle(fontSize: 12, color: Colors.grey),
-            ),
-          ),
-          if (_updateMessage != null)
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(_updateMessage!),
-            ),
+          _platformLoginSection(),
+          const Divider(),
+          _engineSection(settings),
           const Divider(),
           const ListTile(
             title: Text('关于'),

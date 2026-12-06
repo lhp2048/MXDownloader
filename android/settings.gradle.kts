@@ -12,8 +12,29 @@ pluginManagement {
 
     repositories {
         google()
+        maven { url = uri("https://maven.aliyun.com/repository/gradle-plugin") }
+        maven { url = uri("https://maven.aliyun.com/repository/public") }
         mavenCentral()
         gradlePluginPortal()
+    }
+}
+
+// 插件自己的 buildscript 仍会访问 Maven Central。本机到中央仓库容易读超时，
+// 所以在每个工程求值前先挂上国内镜像。
+gradle.beforeProject {
+    val mirrors = listOf(
+        "https://maven.aliyun.com/repository/public",
+        "https://maven.aliyun.com/repository/gradle-plugin",
+    )
+    buildscript.repositories.apply {
+        mirrors.forEach { mirror ->
+            maven { url = uri(mirror) }
+        }
+    }
+    repositories.apply {
+        mirrors.forEach { mirror ->
+            maven { url = uri(mirror) }
+        }
     }
 }
 

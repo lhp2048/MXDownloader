@@ -4,80 +4,46 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models/download_task.dart';
 import '../../providers/app_providers.dart';
 
-class DownloadPage extends ConsumerWidget {
-  const DownloadPage({super.key});
+class ActiveDownloadsSection extends ConsumerWidget {
+  const ActiveDownloadsSection({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tasksAsync = ref.watch(downloadTasksProvider);
     final manager = ref.watch(downloadManagerProvider);
+    final tasks = tasksAsync.maybeWhen(
+      data: (value) => value,
+      orElse: () => manager.tasks,
+    );
+    final activeTasks = tasks
+        .where(
+          (task) =>
+              task.status == DownloadTaskStatus.pending ||
+              task.status == DownloadTaskStatus.downloading,
+        )
+        .toList();
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('下载中'),
-      ),
-      body: tasksAsync.when(
-        data: (tasks) {
-          final activeTasks = tasks
-              .where(
-                (task) =>
-                    task.status == DownloadTaskStatus.pending ||
-                    task.status == DownloadTaskStatus.downloading,
-              )
-              .toList();
+    if (activeTasks.isEmpty) {
+      return const SizedBox.shrink();
+    }
 
-          if (activeTasks.isEmpty) {
-            return const Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.download_outlined, size: 64),
-                  SizedBox(height: 16),
-                  Text('暂无下载任务'),
-                ],
-              ),
-            );
-          }
-
-          return ListView.separated(
-            padding: const EdgeInsets.all(16),
-            itemCount: activeTasks.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 12),
-            itemBuilder: (context, index) {
-              final task = activeTasks[index];
-              return _TaskCard(
-                task: task,
-                onCancel: task.status == DownloadTaskStatus.downloading ||
-                        task.status == DownloadTaskStatus.pending
-                    ? () => manager.cancelTask(task.id)
-                    : null,
-              );
-            },
-          );
-        },
-        loading: () {
-          final activeTasks = manager.tasks
-              .where(
-                (task) =>
-                    task.status == DownloadTaskStatus.pending ||
-                    task.status == DownloadTaskStatus.downloading,
-              )
-              .toList();
-          if (activeTasks.isEmpty) {
-            return const Center(child: Text('暂无下载任务'));
-          }
-          return ListView.separated(
-            padding: const EdgeInsets.all(16),
-            itemCount: activeTasks.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 12),
-            itemBuilder: (context, index) {
-              final task = activeTasks[index];
-              return _TaskCard(task: task);
-            },
-          );
-        },
-        error: (e, _) => Center(child: Text('加载失败: $e')),
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '下载中',
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 8),
+        for (var i = 0; i < activeTasks.length; i++) ...[
+          _TaskCard(
+            task: activeTasks[i],
+            onCancel: () => manager.cancelTask(activeTasks[i].id),
+          ),
+          if (i != activeTasks.length - 1) const SizedBox(height: 12),
+        ],
+        const SizedBox(height: 20),
+      ],
     );
   }
 }
@@ -85,28 +51,15 @@ class DownloadPage extends ConsumerWidget {
 class _TaskCard extends StatelessWidget {
   const _TaskCard({
     required this.task,
-    this.onCancel,
+    required this.onCancel,
   });
 
   final DownloadTask task;
-  final VoidCallback? onCancel;
+  final VoidCallback onCancel;
 
   @override
   Widget build(BuildContext context) {
-    final statusText = switch (task.status) {
-      DownloadTaskStatus.pending => '等待中',
-      DownloadTaskStatus.downloading => '下载中',
-      DownloadTaskStatus.completed => '已完成',
-      DownloadTaskStatus.failed => '失败',
-      DownloadTaskStatus.cancelled => '已取消',
-    };
-
-    final statusColor = switch (task.status) {
-      DownloadTaskStatus.completed => Colors.green,
-      DownloadTaskStatus.failed => Colors.red,
-      DownloadTaskStatus.cancelled => Colors.grey,
-      _ => Theme.of(context).colorScheme.primary,
-    };
+    final statusText = task.status == DownloadTaskStatus.pending ? '等待中' : '下载中';
 
     return Card(
       child: Padding(
@@ -125,7 +78,11 @@ class _TaskCard extends StatelessWidget {
             const SizedBox(height: 8),
             Row(
               children: [
-                Icon(Icons.circle, size: 10, color: statusColor),
+                Icon(
+                  Icons.circle,
+                  size: 10,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
                 const SizedBox(width: 6),
                 Text(statusText),
                 if (task.status == DownloadTaskStatus.downloading &&
@@ -135,13 +92,10 @@ class _TaskCard extends StatelessWidget {
                 ],
               ],
             ),
-            if (task.status == DownloadTaskStatus.downloading ||
-                task.status == DownloadTaskStatus.pending) ...[
-              const SizedBox(height: 12),
-              LinearProgressIndicator(value: task.progress / 100),
-              const SizedBox(height: 4),
-              Text('${task.progress.toStringAsFixed(1)}%'),
-            ],
+            const SizedBox(height: 12),
+            LinearProgressIndicator(value: task.progress / 100),
+            const SizedBox(height: 4),
+            Text('${task.progress.toStringAsFixed(1)}%'),
             if (task.error != null) ...[
               const SizedBox(height: 8),
               Text(
@@ -149,17 +103,15 @@ class _TaskCard extends StatelessWidget {
                 style: TextStyle(color: Theme.of(context).colorScheme.error),
               ),
             ],
-            if (onCancel != null) ...[
-              const SizedBox(height: 12),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed: onCancel,
-                  icon: const Icon(Icons.cancel_outlined),
-                  label: const Text('取消下载'),
-                ),
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: onCancel,
+                icon: const Icon(Icons.cancel_outlined),
+                label: const Text('取消下载'),
               ),
-            ],
+            ),
           ],
         ),
       ),

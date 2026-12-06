@@ -20,10 +20,8 @@ class AppShell extends StatelessWidget {
             case 0:
               context.go('/');
             case 1:
-              context.go('/download');
-            case 2:
               context.go('/history');
-            case 3:
+            case 2:
               context.go('/settings');
           }
         },
@@ -32,11 +30,6 @@ class AppShell extends StatelessWidget {
             icon: Icon(Icons.home_outlined),
             selectedIcon: Icon(Icons.home),
             label: '首页',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.download_outlined),
-            selectedIcon: Icon(Icons.download),
-            label: '下载中',
           ),
           NavigationDestination(
             icon: Icon(Icons.history_outlined),
@@ -54,14 +47,11 @@ class AppShell extends StatelessWidget {
   }
 
   int _locationToIndex(String location) {
-    if (location.startsWith('/download')) {
+    if (location.startsWith('/history')) {
       return 1;
     }
-    if (location.startsWith('/history')) {
-      return 2;
-    }
     if (location.startsWith('/settings')) {
-      return 3;
+      return 2;
     }
     return 0;
   }

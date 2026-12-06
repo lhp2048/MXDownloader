@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/utils/url_parser.dart';
 import '../../providers/app_providers.dart';
+import '../download/download_page.dart';
 import 'supported_platforms_dialog.dart';
 
 class HomePage extends ConsumerStatefulWidget {
@@ -142,6 +143,7 @@ class _HomePageState extends ConsumerState<HomePage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          const ActiveDownloadsSection(),
           TextField(
             controller: _controller,
             decoration: InputDecoration(

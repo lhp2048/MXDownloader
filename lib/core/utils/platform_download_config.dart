@@ -116,24 +116,6 @@ class PlatformDownloadConfig {
     };
   }
 
-  static String loginRoute(VideoPlatform platform) {
-    return switch (platform) {
-      VideoPlatform.bilibili => '/platform-login?platform=bilibili',
-      VideoPlatform.douyin => '/platform-login?platform=douyin',
-      VideoPlatform.tiktok => '/platform-login?platform=tiktok',
-      VideoPlatform.instagram => '/platform-login?platform=instagram',
-    };
-  }
-
-  static String loginLabel(VideoPlatform platform) {
-    return switch (platform) {
-      VideoPlatform.bilibili => '应用内登录 B 站',
-      VideoPlatform.douyin => '应用内登录抖音',
-      VideoPlatform.tiktok => '应用内登录 TikTok',
-      VideoPlatform.instagram => '应用内登录 Instagram',
-    };
-  }
-
   static void _mergeExtractorArg(Map<String, String> options, String fragment) {
     final key = '--extractor-args';
     final existing = options[key];

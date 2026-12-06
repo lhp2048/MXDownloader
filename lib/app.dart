@@ -3,16 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'features/auth/app_lock_gate.dart';
-import 'features/download/download_page.dart';
 import 'features/history/history_page.dart';
 import 'features/home/home_page.dart';
 import 'features/player/media_player_args.dart';
 import 'features/player/media_player_page.dart';
 import 'features/preview/preview_page.dart';
 import 'features/settings/settings_page.dart';
-import 'features/settings/youtube_login_page.dart';
 import 'features/settings/platform_login_page.dart';
-import 'features/settings/x_login_page.dart';
+import 'core/models/cookie_platform.dart';
 import 'core/services/platform_cookie_config.dart';
 import 'features/share/share_listener.dart';
 import 'features/shell/download_notice_listener.dart';
@@ -39,9 +37,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: '/download',
-            pageBuilder: (context, state) => const NoTransitionPage(
-              child: DownloadPage(),
-            ),
+            redirect: (context, state) => '/',
           ),
           GoRoute(
             path: '/history',
@@ -68,12 +64,16 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/youtube-login',
         parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => const YoutubeLoginPage(),
+        builder: (context, state) => const PlatformLoginPage(
+          platform: CookiePlatform.youtube,
+        ),
       ),
       GoRoute(
         path: '/x-login',
         parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => const XLoginPage(),
+        builder: (context, state) => const PlatformLoginPage(
+          platform: CookiePlatform.x,
+        ),
       ),
       GoRoute(
         path: '/platform-login',

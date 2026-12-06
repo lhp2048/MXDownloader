@@ -139,6 +139,28 @@ class NetscapeCookieWriter {
     return trimmed.isNotEmpty && !trimmed.startsWith('#');
   }
 
+  /// 浏览器导出的 cookies.txt 会把 HttpOnly 行写成 `#HttpOnly_.domain`。
+  static List<String> netscapeDataLines(String content) {
+    final lines = <String>[];
+    for (final raw in content.split('\n')) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) {
+        continue;
+      }
+      var line = trimmed;
+      if (line.startsWith('#HttpOnly_')) {
+        line = line.substring('#HttpOnly_'.length);
+      } else if (line.startsWith('#')) {
+        continue;
+      }
+      if (line.split('\t').length < 7) {
+        continue;
+      }
+      lines.add(line);
+    }
+    return lines;
+  }
+
   static bool isYoutubeDomainLine(String line) {
     return isPlatformDomainLine(line, CookiePlatform.youtube);
   }
