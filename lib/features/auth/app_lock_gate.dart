@@ -34,10 +34,14 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
     super.dispose();
   }
 
+  bool get _lockSuspended {
+    return !ref.read(appSettingsProvider).biometricLockEnabled ||
+        ref.read(biometricLockPausedProvider);
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final lockEnabled = ref.read(appSettingsProvider).biometricLockEnabled;
-    if (!lockEnabled) {
+    if (_lockSuspended) {
       return;
     }
 
@@ -50,7 +54,7 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
   }
 
   Future<void> _maybeAuthenticate() async {
-    if (!ref.read(appSettingsProvider).biometricLockEnabled) {
+    if (_lockSuspended) {
       if (mounted && !_unlocked) {
         setState(() => _unlocked = true);
       }
@@ -113,7 +117,8 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
     final settings = ref.watch(appSettingsProvider);
 
     ref.listen(appSettingsProvider, (previous, next) {
-      if (!next.biometricLockEnabled) {
+      final paused = ref.read(biometricLockPausedProvider);
+      if (!next.biometricLockEnabled || paused) {
         if (!_unlocked) {
           setState(() {
             _unlocked = true;
@@ -131,7 +136,18 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
       }
     });
 
-    if (!settings.biometricLockEnabled || _unlocked) {
+    ref.listen(biometricLockPausedProvider, (previous, next) {
+      if (next && !_unlocked) {
+        setState(() {
+          _unlocked = true;
+          _errorMessage = null;
+          _availabilityMessage = null;
+        });
+      }
+    });
+
+    final lockPaused = ref.watch(biometricLockPausedProvider);
+    if (!settings.biometricLockEnabled || lockPaused || _unlocked) {
       return widget.child;
     }
 

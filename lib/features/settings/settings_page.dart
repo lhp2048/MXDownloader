@@ -423,6 +423,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   }
                 : null,
           ),
+          SwitchListTile(
+            title: const Text('临时关闭验证'),
+            subtitle: const Text('本次运行期间，打开或回到 App 不再验证。完全退出后恢复'),
+            value: ref.watch(biometricLockPausedProvider),
+            onChanged: settings.biometricLockEnabled
+                ? (value) {
+                    ref.read(biometricLockPausedProvider.notifier).state = value;
+                  }
+                : null,
+          ),
           const Divider(),
           SwitchListTile(
             title: const Text('保存到系统相册'),

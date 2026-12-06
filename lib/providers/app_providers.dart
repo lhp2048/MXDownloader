@@ -115,3 +115,6 @@ final platformCookiesReadyProvider =
 });
 
 final downloadNoticeProvider = StateProvider<String?>((ref) => null);
+
+/// 只在当前进程有效。完全退出 App 后恢复启动验证。
+final biometricLockPausedProvider = StateProvider<bool>((ref) => false);
